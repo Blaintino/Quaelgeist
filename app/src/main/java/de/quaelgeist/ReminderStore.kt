@@ -9,6 +9,8 @@ import org.json.JSONObject
 /** Speichert alle Erinnerungen lokal als JSON in SharedPreferences. */
 class ReminderStore(context: Context) {
 
+    private val appContext = context.applicationContext
+
     private val prefs = context.applicationContext
         .getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
@@ -51,6 +53,7 @@ class ReminderStore(context: Context) {
         // muss sicher auf der Platte stehen, bevor Android den Prozess beendet.
         prefs.edit().putString(KEY, arr.toString()).commit()
         version.value = version.value + 1
+        WatchLink.onChanged(appContext)
     }
 
     companion object {

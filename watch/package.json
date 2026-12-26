@@ -1,0 +1,28 @@
+{
+  "name": "quaelgeist-watch",
+  "author": "Blaintino",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Quälgeist",
+    "uuid": "6b0f3c2e-7a51-4d8e-9c3a-2f41d5b8e7a9",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["gabbro"],
+    "watchapp": { "watchface": false },
+    "messageKeys": ["CMD", "ID", "BASE", "OPTION", "ITEMS", "OPTIONS"],
+    "companionApp": {
+      "android": {
+        "url": "https://github.com/Blaintino/Quaelgeist/releases",
+        "apps": [
+          { "package": "de.quaelgeist.beta" },
+          { "package": "de.quaelgeist" },
+          { "package": "de.quaelgeist.debug" }
+        ]
+      }
+    },
+    "resources": { "media": [] }
+  }
+}

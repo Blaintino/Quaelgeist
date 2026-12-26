@@ -206,3 +206,11 @@ Copyright (C) 2026 Frederik Langner
 
 Dieses Programm ist freie Software unter der **GNU General Public License v3.0**,
 siehe [`LICENSE`](LICENSE). Es wird ohne jede Gewährleistung bereitgestellt.
+
+## Uhr-App für die Pebble Round 2 (im Aufbau)
+
+In `watch/`: zeigt die offenen Erinnerungen am Handgelenk, mit *Erledigt* (auch per langem Druck)
+und Verschieben. Sie braucht die Pebble-App auf dem Handy und eine Quälgeist-Version mit
+Uhr-Unterstützung; die Daten bleiben in der App, ins Internet geht nichts.
+Bauen: `cd watch && pebble build`, die Datei `build/watch.pbw` auf dem Handy mit der Pebble-App
+öffnen. Noch nicht auf einer echten Uhr getestet.

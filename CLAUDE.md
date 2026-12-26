@@ -215,6 +215,22 @@ Cloud-Sessions haben weder Emulator noch Handy.
   - `Actions.markDone` meldet `done`, `Actions.delete` bei offenen `dismissed`.
   - Senden mit `FLAG_INCLUDE_STOPPED_PACKAGES`, sonst erreicht die Rückmeldung eine gestoppte App nicht.
 
+## Uhr-App für die Pebble (`watch/`)
+
+Watchapp in C (Pebble SDK, nur `gabbro` = Pebble Round 2), seit 2026-12-26 in Arbeit, noch nie
+auf einer echten Uhr gelaufen (die Uhr ist bestellt). Bauen: `cd watch && pebble build`.
+
+- Zeigt offene Erinnerungen (ohne die auf einen Ort wartenden, höchstens 12) und bietet
+  *Erledigt* und dieselben Verschieben-Auswahlen wie `NagActivity`. Langer Druck = Erledigt.
+  Alle Aktionen laufen über `Actions`, die Uhr speichert nur die letzte Liste.
+- Verbindung: PebbleKit Android 2 (`io.rebble.pebblekit2:client`), `WatchService` wird von der
+  Pebble-App gebunden – weiter kein `INTERNET`-Recht. Bewusst eine neue Abhängigkeit.
+- Protokoll in `WatchProtocol.kt` (Tests `WatchProtocolTest`) und `watch/src/c/main.c`; nur
+  gemeinsam ändern. messageKeys zählen ab 10000 in der Reihenfolge der `watch/package.json`.
+- `companionApp` nennt zuerst `de.quaelgeist.beta` (Pebble nimmt die erste installierte). Sobald
+  die Funktion in der stabilen App ist, `de.quaelgeist` nach vorn setzen.
+- *Erledigt* auf der Uhr braucht kein entsperrtes Handy (anders als in der Meldung).
+
 ## Rahmenbedingungen
 
 - Hieß früher „NagMe“ (umbenannt, damit es nicht nach der Play-Store-App „Nag Reminder“
@@ -228,8 +244,8 @@ Cloud-Sessions haben weder Emulator noch Handy.
   Activity-Compose und Coroutines.
 - Oberfläche und Texte sind deutsch.
 - Die App ist für den privaten Gebrauch gedacht (`USE_EXACT_ALARM` ist deshalb gesetzt).
-- Eine eigene Uhr-App ist nicht vorgesehen. Der Nutzer trägt ein Huawei Band 11 (kein
-  Wear OS): Meldungen kommen nur über Huawei Health an, Schaltflächen gibt es dort nicht.
+- Der Nutzer trägt ein Huawei Band 11 (kein Wear OS): Meldungen kommen dort nur über Huawei
+  Health an, ohne Schaltflächen. Für die bestellte Pebble Round 2 gibt es die Uhr-App `watch/`.
 
 ## Mögliche nächste Schritte (nur auf Nachfrage)
 

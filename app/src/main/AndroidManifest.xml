@@ -136,6 +136,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Pebble-Uhr-App (watch/): die Pebble-App bindet sich hier an. Die Bibliothek nimmt
+             nur Aufrufe der ausgewählten Pebble-App an. -->
+        <service
+            android:name=".WatchService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".ActionReceiver"
             android:exported="false" />

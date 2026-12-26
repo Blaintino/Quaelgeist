@@ -70,6 +70,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.kotlinx.coroutines.android)
+    // Uhr-App (Pebble), siehe WatchLink.kt
+    implementation(libs.pebblekit.client)
 
     testImplementation(libs.junit)
 }
