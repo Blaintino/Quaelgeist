@@ -177,9 +177,13 @@ static void list_draw(GContext *g, const Layer *cell, MenuIndex *index, void *ct
   }
   const Item *it = &s_items[index->row];
   bool overdue = it->flags & FLAG_OVERDUE;
+  if (selected && overdue) {   // auch ausgewählt als überfällig erkennbar
+    graphics_context_set_fill_color(g, GColorDarkCandyAppleRed);
+    graphics_fill_rect(g, b, 0, GCornerNone);
+  }
   graphics_context_set_text_color(g, selected ? GColorWhite : overdue ? GColorRed : GColorBlack);
   if (!selected) {
-    draw_text(g, it->title, FONT_KEY_GOTHIC_18, GRect(24, 5, b.size.w - 48, 22));
+    draw_text(g, it->title, FONT_KEY_GOTHIC_18, GRect(40, 5, b.size.w - 80, 22));
     return;
   }
   draw_text(g, it->title, FONT_KEY_GOTHIC_24_BOLD, GRect(12, 0, b.size.w - 24, 52));
@@ -215,6 +219,16 @@ static uint16_t action_rows(MenuLayer *menu, uint16_t section, void *ctx) {
 
 static int16_t action_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
   return menu_layer_is_index_selected(menu, index) ? 52 : 36;
+}
+
+static int16_t action_header_height(MenuLayer *menu, uint16_t section, void *ctx) {
+  return 56;
+}
+
+static void action_header(GContext *g, const Layer *cell, uint16_t section, void *ctx) {
+  GRect b = layer_get_bounds(cell);
+  graphics_context_set_text_color(g, GColorBlack);
+  draw_text(g, s_chosen.title, FONT_KEY_GOTHIC_18_BOLD, GRect(34, 14, b.size.w - 68, 40));
 }
 
 static void action_draw(GContext *g, const Layer *cell, MenuIndex *index, void *ctx) {
@@ -264,6 +278,8 @@ static void action_load(Window *window) {
     .get_num_rows = action_rows,
     .get_cell_height = action_height,
     .draw_row = action_draw,
+    .get_header_height = action_header_height,
+    .draw_header = action_header,
     .select_click = action_select,
   }, GColorIslamicGreen);
 }
