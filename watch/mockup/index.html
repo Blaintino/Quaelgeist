@@ -10,7 +10,7 @@
   h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:32px 0 12px; }
   p { color:#aaa; margin:4px auto 16px; max-width:34em; }
   .bezel { display:inline-block; padding:14px; border-radius:50%; background:#3a3b40; box-shadow:0 6px 24px #0008; }
-  .dial { width:260px; height:260px; border-radius:50%; overflow:hidden; position:relative; background:#fff; color:#000;
+  .dial { touch-action:none; width:260px; height:260px; border-radius:50%; overflow:hidden; position:relative; background:#fff; color:#000;
           font-family:"Roboto Condensed","Arial Narrow",system-ui,sans-serif; font-stretch:condensed; user-select:none; }
   .row { position:absolute; left:0; width:260px; white-space:nowrap; overflow:hidden; cursor:pointer; }
   .row div { overflow:hidden; text-overflow:ellipsis; margin:0 auto; }
@@ -23,13 +23,14 @@
 </head>
 <body>
 <h1>Quälgeist auf der Pebble Round 2</h1>
-<p>Zum Ausprobieren: Auf der Uhr ein Ziel antippen und mit „Auswählen“ bestätigen. Beispieldaten; Schrift und Farben nur angenähert.</p>
+<p>Zum Ausprobieren: Im Drehmenü mit Hoch/Runter oder mit kreisender Bewegung auf der Uhr drehen, dann „Auswählen“. Beispieldaten; Schrift und Farben nur angenähert.</p>
 <div class="bezel"><div class="dial" id="watch"></div></div>
 <div class="keys">
   <button data-k="up">▲ Hoch</button><button data-k="select">● Auswählen</button><button data-k="down">▼ Runter</button>
   <button data-k="back">↩ Zurück</button><button data-k="long">● Lang: erledigt</button><button data-k="reset">Neu laden</button>
 </div>
 <div id="log" role="status"></div>
+<div class="keys"><button id="slotbtn">Auswahlstelle: rechts</button></div>
 <h2>Alle Bildschirme</h2>
 <div class="all" id="all"></div>
 <script>
@@ -41,7 +42,7 @@ const START = [
 ];
 const OPTIONS = ["Erledigt","10 Min","1 Std","9:30","17:00","Morgen","Montag"];
 let state;
-const fresh = () => ({screen:"list", items:START.map(i=>({...i})), sel:0, act:0});
+const fresh = () => ({screen:"list", items:START.map(i=>({...i})), sel:0, pos:-0.5, goal:-0.5, armed:false});
 
 function row(y, h, content, bg, fg, click) {
   const r = document.createElement("div");
@@ -82,14 +83,59 @@ function draw(el, s, live) {
     });
     return;
   }
-  // Aktionen: gleiche Maße wie action_rect() in main.c
-  box(el, 55, 14, 150, 40, s.items[s.sel].t, 16, "transparent", "#000", 18);
+  drawRing(el, s);
+}
+
+// Drehmenü: Quälgeist in der Mitte, Ziele im Ring, feste Auswahlstelle. pos = welches Ziel dort steht
+// (Kommazahl während der Drehung); zwischen zwei Zielen ist nichts gewählt.
+let slot = 0; // Winkel der Auswahlstelle: 0 = rechts an der mittleren Taste, -90 = oben
+const mod = (a, n) => ((a % n) + n) % n;
+const chosen = s => s.armed ? mod(Math.round(s.pos), OPTIONS.length) : -1;
+
+function drawRing(el, s) {
+  const n = OPTIONS.length, it = s.items[s.sel];
+  const at = (deg, r) => [130 + r*Math.cos(deg*Math.PI/180), 130 + r*Math.sin(deg*Math.PI/180)];
+  const dot = (x, y, d, css, text) => {
+    const e = document.createElement("div");
+    e.textContent = text || "";
+    e.style.cssText = `position:absolute;box-sizing:border-box;left:${x-d/2}px;top:${y-d/2}px;width:${d}px;height:${d}px;border-radius:50%;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;${css}`;
+    el.appendChild(e);
+  };
+  dot(130, 130, 196, "border:2px solid #ddd");
+  const [mx, my] = at(slot, 98);
+  dot(mx, my, 66, "border:3px solid #00aa00");
   OPTIONS.forEach((o, i) => {
-    const on = i === s.act;
-    const [x, y, w, h] = i === 0 ? [40, 56, 180, 42] : [(i-1) % 2 ? 132 : 42, 102 + Math.floor((i-1)/2) * 44, 86, 40];
-    const d = box(el, x, y, w, h, o, i === 0 ? 24 : 20, on ? "#00aa00" : i === 0 ? "#c8ffc8" : "#c4c4c4", on ? "#fff" : "#000", h);
-    if (live) d.onpointerdown = () => { state.act = i; log.textContent = ""; render(); };
+    const off = mod(i - s.pos + n/2, n) - n/2;           // Abstand zur Auswahlstelle in Schritten
+    const [x, y] = at(slot + off * 360/n, 98);
+    const on = i === chosen(s) && Math.abs(off) < 0.5;
+    const size = on ? 58 : 48;
+    dot(x, y, size, `font-size:${o === "Erledigt" ? (on ? 32 : 26) : on ? 16 : 13}px;background:${on ? "#00aa00" : o === "Erledigt" ? "#c8ffc8" : "#d8d8d8"};color:${on ? "#fff" : "#000"}`,
+        o === "Erledigt" ? "✓" : o);
   });
+  const mid = document.createElement("div");
+  mid.style.cssText = `position:absolute;left:70px;top:70px;width:120px;height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.15`;
+  mid.innerHTML = '<b style="font-size:17px;max-width:112px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical"></b><span style="font-size:13px;margin-top:4px"></span>';
+  mid.querySelector("b").textContent = it.t;
+  const c = chosen(s);
+  mid.querySelector("span").textContent = c < 0 ? it.w : OPTIONS[c] === "Erledigt" ? "Erledigt?" : "auf " + OPTIONS[c];
+  mid.querySelector("span").style.color = c < 0 ? (it.over ? "#c00" : "#000") : "#007700";
+  el.appendChild(mid);
+}
+
+let anim = 0;
+function turnTo(target) {
+  cancelAnimationFrame(anim);
+  const from = state.pos, start = performance.now();
+  state.armed = true;
+  const step = now => {
+    const k = Math.min(1, (now - start) / 140);
+    state.pos = from + (target - from) * k;
+    state.goal = target;
+    render();
+    if (k < 1) anim = requestAnimationFrame(step);
+  };
+  state.goal = target;
+  step(start);
 }
 
 // Anzahl Zeilen (höchstens zwei), wie title_height() in main.c
@@ -121,35 +167,63 @@ function finish(label) {
 }
 function press(k) {
   log.textContent = "";
-  const list = state.screen === "list", key = list ? "sel" : "act";
-  const max = (list ? state.items.length : OPTIONS.length) - 1;
+  const list = state.screen === "list";
   if (k === "reset") state = fresh();
-  else if (k === "up") state[key] = list ? Math.max(0, state.sel - 1) : (state.act <= 0 ? max : state.act - 1);
-  else if (k === "down") state[key] = list ? Math.max(0, Math.min(max, state.sel + 1)) : (state.act >= max ? 0 : state.act + 1);
   else if (k === "back") state.screen = "list";
+  else if (k === "up" || k === "down") {
+    const d = k === "up" ? -1 : 1;
+    if (list) state.sel = Math.max(0, Math.min(state.items.length - 1, state.sel + d));
+    else return turnTo(state.armed ? Math.round(state.goal) + d : d > 0 ? 0 : -1);
+  }
   else if (!state.items.length) return render();
   else if (k === "long" && list) finish("Erledigt");
   else if (k === "select") {
-    if (list) { state.screen = "actions"; state.act = -1; }
-    else if (state.act < 0) return render();
-    else finish(OPTIONS[state.act]);
+    if (list) { cancelAnimationFrame(anim); Object.assign(state, {screen:"actions", pos:-0.5, goal:-0.5, armed:false}); }
+    else if (!state.armed) return;
+    else { cancelAnimationFrame(anim); finish(OPTIONS[mod(Math.round(state.goal), OPTIONS.length)]); }
   }
   render();
 }
-document.querySelectorAll("button").forEach(b => b.onclick = () => press(b.dataset.k));
+
+// Drehen mit dem Finger wie am Klickrad: Der Ring folgt, beim Loslassen rastet er ein.
+let drag = null;
+const angle = e => { const r = watch.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height/2, e.clientX - r.left - r.width/2) * 180/Math.PI; };
+watch.addEventListener("pointerdown", e => {
+  if (state.screen !== "actions") return;
+  cancelAnimationFrame(anim);
+  drag = {last: angle(e), moved: 0};
+  watch.setPointerCapture(e.pointerId);
+});
+watch.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const a = angle(e), d = mod(a - drag.last + 180, 360) - 180;
+  drag.last = a; drag.moved += Math.abs(d);
+  if (drag.moved < 6) return;
+  state.pos -= d / (360 / OPTIONS.length);
+  state.armed = true; state.goal = Math.round(state.pos);
+  log.textContent = "";
+  render();
+});
+const release = () => { if (!drag) return; const turned = drag.moved >= 6; drag = null; if (turned) turnTo(Math.round(state.pos)); };
+watch.addEventListener("pointerup", release);
+watch.addEventListener("pointercancel", release);
+
+document.querySelectorAll("button[data-k]").forEach(b => b.onclick = () => press(b.dataset.k));
 addEventListener("keydown", e => {
   const k = {ArrowUp:"up", ArrowDown:"down", ArrowRight:"select", ArrowLeft:"back"}[e.key];
   if (k) { e.preventDefault(); press(k); }
 });
 
-[["Liste, überfällig ausgewählt", {...fresh()}],
+const SCREENS = [["Liste, überfällig ausgewählt", {...fresh()}],
  ["Liste, spätere ausgewählt", {...fresh(), sel:2}],
- ["Aktionen, nichts markiert", {...fresh(), screen:"actions", act:-1}],
- ["17:00 angetippt", {...fresh(), screen:"actions", act:4}],
+ ["Drehmenü, nichts gewählt", {...fresh(), screen:"actions"}],
+ ["Erledigt gewählt", {...fresh(), screen:"actions", pos:0, armed:true}],
+ ["17:00 gewählt", {...fresh(), screen:"actions", pos:4, armed:true}],
  ["Beim Öffnen", {screen:"message", text:"Lade …"}],
  ["Keine offenen", {screen:"message", text:"Alles erledigt"}],
  ["Ohne Handy", {screen:"message", text:"Handy nicht erreicht"}],
-].forEach(([name, s]) => {
+];
+SCREENS.forEach(([name, s]) => {
   const f = document.createElement("figure");
   f.innerHTML = '<div class="bezel"><div class="dial"></div></div><figcaption></figcaption>';
   f.querySelector("figcaption").textContent = name;
@@ -158,6 +232,12 @@ addEventListener("keydown", e => {
 });
 state = fresh();
 render();
+document.getElementById("slotbtn").onclick = function () {
+  slot = slot === 0 ? -90 : 0;
+  this.textContent = "Auswahlstelle: " + (slot === 0 ? "rechts" : "oben");
+  render();
+  document.querySelectorAll("#all .dial").forEach((d, i) => draw(d, SCREENS[i][1], false));
+};
 </script>
 </body>
 </html>
