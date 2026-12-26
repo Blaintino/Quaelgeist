@@ -222,6 +222,53 @@ static void list_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   window_stack_push(s_action_window, true);
 }
 
+// Touch: senkrecht ziehen blättert, Tippen auf die mittlere Zeile öffnet sie, darüber oder
+// darunter blättert um eins. Nichts davon ändert eine Erinnerung.
+#define DRAG_STEP 36     // Pixel je Eintrag
+#define TAP_SLOP 12      // bis hierhin gilt eine Berührung als Tippen
+
+static int s_touch_start, s_touch_last;
+static bool s_touch_down, s_dragged;
+
+static void list_step(bool up) {   // up = vorheriger Eintrag
+  menu_layer_set_selected_next(s_list, up, MenuRowAlignCenter, true);
+}
+
+static void list_touch(const TouchEvent *event, void *ctx) {
+  if (event->type == TouchEvent_Touchdown) {
+    s_touch_down = true;
+    s_dragged = false;
+    s_touch_start = s_touch_last = event->y;
+    return;
+  }
+  if (!s_touch_down) return;       // Berührung begann auf einem anderen Fenster
+  if (event->type == TouchEvent_PositionUpdate) {
+    if (abs(event->y - s_touch_start) > TAP_SLOP) s_dragged = true;
+    // Die Liste folgt dem Finger: nach oben ziehen zeigt die nächsten Einträge.
+    while (event->y - s_touch_last <= -DRAG_STEP) { list_step(false); s_touch_last -= DRAG_STEP; }
+    while (event->y - s_touch_last >= DRAG_STEP) { list_step(true); s_touch_last += DRAG_STEP; }
+    return;
+  }
+  s_touch_down = false;
+  if (s_dragged) return;
+  int middle = layer_get_bounds(window_get_root_layer(s_list_window)).size.h / 2;
+  if (s_touch_start < middle - 42) list_step(true);
+  else if (s_touch_start > middle + 42) list_step(false);
+  else {
+    MenuIndex index = menu_layer_get_selected_index(s_list);
+    list_select(s_list, &index, NULL);
+  }
+}
+
+static void list_appear(Window *window) {
+  s_touch_down = false;
+  touch_service_subscribe(list_touch, NULL);
+}
+
+static void list_disappear(Window *window) {
+  touch_service_unsubscribe();
+}
+
 // Langer Druck: sofort erledigt.
 static void list_long_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   if (s_count == 0) return;
@@ -347,7 +394,8 @@ static void action_unload(Window *window) {
 int main(void) {
   load_cache();
   s_list_window = window_create();
-  window_set_window_handlers(s_list_window, (WindowHandlers){ .load = list_load, .unload = list_unload });
+  window_set_window_handlers(s_list_window, (WindowHandlers){
+    .load = list_load, .appear = list_appear, .disappear = list_disappear, .unload = list_unload });
   s_action_window = window_create();
   window_set_window_handlers(s_action_window, (WindowHandlers){
     .load = action_load, .appear = action_appear, .disappear = action_disappear, .unload = action_unload });

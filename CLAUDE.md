@@ -224,6 +224,8 @@ auf einer echten Uhr gelaufen (die Uhr ist bestellt). Bauen: `cd watch && pebble
   *Erledigt* und dieselben Verschieben-Auswahlen wie `NagActivity`. Langer Druck = Erledigt.
   Aktionsbildschirm (Wunsch des Nutzers): alle Ziele als Tippfelder, Tippen markiert nur,
   erst die mittlere Taste bestätigt; anfangs nichts markiert. Listentitel bis zwei Zeilen.
+  Liste per Touch (Wunsch des Nutzers): senkrecht ziehen blättert, Tippen auf die Mitte öffnet;
+  eigene Auswertung statt `app_touch_navigation_enable`, damit Tippen nie bestätigt.
   `watch/mockup/index.html` bildet die Oberfläche nach (bei Änderungen mitziehen).
   Alle Aktionen laufen über `Actions`, die Uhr speichert nur die letzte Liste.
 - Verbindung: PebbleKit Android 2 (`io.rebble.pebblekit2:client`), `WatchService` wird von der
