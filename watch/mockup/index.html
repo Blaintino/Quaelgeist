@@ -23,17 +23,14 @@
 </head>
 <body>
 <h1>Quälgeist auf der Pebble Round 2</h1>
-<p>Zum Ausprobieren: In der Liste senkrecht wischen oder auf die mittlere Zeile tippen. Im Drehmenü mit Hoch/Runter oder mit kreisender Bewegung auf der Uhr drehen, dann „Auswählen“. Beispieldaten; Schrift und Farben nur angenähert.</p>
+<p>Zum Ausprobieren: In der Liste senkrecht wischen oder auf die mittlere Zeile tippen. Im Drehmenü mit Hoch/Runter oder mit kreisender Bewegung auf der Uhr drehen, dann „Auswählen“. Alle Uhren in Originalgröße (auf dem Galaxy S26 Ultra genau, sonst ungefähr). Beispieldaten; Schrift und Farben nur angenähert.</p>
 <div class="bezel"><div class="dial" id="watch"></div></div>
 <div class="keys">
   <button data-k="up">▲ Hoch</button><button data-k="select">● Auswählen</button><button data-k="down">▼ Runter</button>
   <button data-k="back">↩ Zurück</button><button data-k="long">● Lang: erledigt</button><button data-k="reset">Neu laden</button>
 </div>
 <div id="log" role="status"></div>
-<div class="keys"><button id="slotbtn">Auswahlstelle: rechts</button><button id="sizebtn">Ring-Schrift: klein</button></div>
-<h2>Originalgröße</h2>
-<p>Gehäuse 41,5 mm, Display 33 mm (260 × 260 Pixel), Maße wie im Pebble-Mockup. Auf dem Handy auf das Galaxy S26 Ultra abgestimmt, am Rechner nur ungefähr.</p>
-<div class="all" id="real" style="margin-top:14px"></div>
+<div class="keys"><button id="sizebtn">Ring-Schrift: groß</button></div>
 <h2>Alle Bildschirme</h2>
 <div class="all" id="all"></div>
 <script>
@@ -91,8 +88,8 @@ function draw(el, s, live) {
 
 // Drehmenü: Quälgeist in der Mitte, Ziele im Ring, feste Auswahlstelle. pos = welches Ziel dort steht
 // (Kommazahl während der Drehung); zwischen zwei Zielen ist nichts gewählt.
-let bigRing = false;
-let slot = 0; // Winkel der Auswahlstelle: 0 = rechts an der mittleren Taste, -90 = oben
+let bigRing = true;
+const slot = 0; // Winkel der Auswahlstelle: rechts an der mittleren Taste
 const mod = (a, n) => ((a % n) + n) % n;
 const chosen = s => s.armed ? mod(Math.round(s.pos), OPTIONS.length) : -1;
 
@@ -158,12 +155,10 @@ function box(el, x, y, w, h, text, size, bg, fg, lineHeight) {
 }
 
 const watch = document.getElementById("watch"), log = document.getElementById("log");
-let mirror = null;
 function render() {
   const empty = state.screen === "list" && !state.items.length;
   const view = empty ? {screen:"message", text:"Alles erledigt"} : state;
   draw(watch, view, true);
-  if (mirror) draw(mirror, view, false);
 }
 function finish(label) {
   const [it] = state.items.splice(state.sel, 1);
@@ -197,7 +192,7 @@ let drag = null;
 const angle = e => { const r = watch.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height/2, e.clientX - r.left - r.width/2) * 180/Math.PI; };
 // Liste: senkrecht ziehen blättert, Tippen auf die mittlere Zeile öffnet (wie list_touch() in main.c).
 let swipe = null;
-const localY = e => e.clientY - watch.getBoundingClientRect().top;
+const localY = e => { const r = watch.getBoundingClientRect(); return (e.clientY - r.top) * 260 / r.height; };
 watch.addEventListener("pointerdown", e => {
   if (state.screen === "list") { swipe = {start: localY(e), last: localY(e), dragged: false}; watch.setPointerCapture(e.pointerId); return; }
   cancelAnimationFrame(anim);
@@ -255,25 +250,15 @@ SCREENS.forEach(([name, s]) => {
 });
 state = fresh();
 
-function figure(parent, name) {
-  const f = document.createElement("figure");
-  f.innerHTML = '<div class="bezel"><div class="dial"></div></div><figcaption></figcaption>';
-  f.querySelector("figcaption").textContent = name;
-  document.getElementById(parent).appendChild(f);
-  return f.querySelector(".dial");
-}
-mirror = figure("real", "Deine Uhr oben, live");
-const REAL = [1, 3, 4].map(i => [figure("real", SCREENS[i][0]), SCREENS[i][1]]);
 const redrawStatic = () => {
   document.querySelectorAll("#all .dial").forEach((d, i) => draw(d, SCREENS[i][1], false));
-  REAL.forEach(([d, s]) => draw(d, s, false));
 };
 // Größe wie im Pebble-Mockup: S26 Ultra ist 73,45 mm breit (mit Bankkarte geprüft), sonst 96 dpi.
 // Um das Display 1,4 mm schwarzes Glas und 2,85 mm Metallring.
 function calibrate() {
   const u = screen.width < 600 ? Math.min(screen.width, screen.height) / 73.45 : 96 / 25.4, k = 260 / 33;
   const ring = [["#000", 0], ["#000", 17.9], ["#0c0c0d", 17.95], ["#1d1e20", 18.55], ["#4a4c50", 18.85], ["#232427", 20.25], ["#0e0e0f", 20.75]];
-  document.querySelectorAll("#real .bezel").forEach(b => Object.assign(b.style, {
+  document.querySelectorAll(".bezel").forEach(b => Object.assign(b.style, {
     zoom: 33 * u / 260, padding: 4.25 * k + "px",
     background: "radial-gradient(circle closest-side, " + ring.map(([f, r]) => f + " " + r * k + "px").join(", ") + ")" }));
 }
@@ -284,11 +269,6 @@ render();
 document.getElementById("sizebtn").onclick = function () {
   bigRing = !bigRing;
   this.textContent = "Ring-Schrift: " + (bigRing ? "groß" : "klein");
-  render(); redrawStatic();
-};
-document.getElementById("slotbtn").onclick = function () {
-  slot = slot === 0 ? -90 : 0;
-  this.textContent = "Auswahlstelle: " + (slot === 0 ? "rechts" : "oben");
   render(); redrawStatic();
 };
 </script>
