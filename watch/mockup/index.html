@@ -23,7 +23,7 @@
 </head>
 <body>
 <h1>Quälgeist auf der Pebble Round 2</h1>
-<p>Zum Ausprobieren: In der Liste senkrecht wischen oder auf die mittlere Zeile tippen. Im Drehmenü mit Hoch/Runter oder mit kreisender Bewegung auf der Uhr drehen, dann „Auswählen“. Alle Uhren in Originalgröße (auf dem Galaxy S26 Ultra genau, sonst ungefähr). Beispieldaten; Schrift und Farben nur angenähert.</p>
+<p>Zum Ausprobieren: In der Liste senkrecht wischen oder auf die mittlere Zeile tippen. Im Drehmenü mit Hoch/Runter oder mit kreisender Bewegung auf der Uhr drehen, dann „Auswählen“ oder auf den grünen Kreis tippen. Alle Uhren in Originalgröße (auf dem Galaxy S26 Ultra genau, sonst ungefähr). Beispieldaten; Schrift und Farben nur angenähert.</p>
 <div class="bezel"><div class="dial" id="watch"></div></div>
 <div class="keys">
   <button data-k="up">▲ Hoch</button><button data-k="select">● Auswählen</button><button data-k="down">▼ Runter</button>
@@ -190,13 +190,16 @@ function press(k) {
 // Drehen mit dem Finger wie am Klickrad: Der Ring folgt, beim Loslassen rastet er ein.
 let drag = null;
 const angle = e => { const r = watch.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height/2, e.clientX - r.left - r.width/2) * 180/Math.PI; };
+// Tippen auf den grünen Auswahlkreis (rechts) wählt, was darin steht.
+const inSlot = e => { const r = watch.getBoundingClientRect(), k = 260 / r.width;
+  return Math.hypot((e.clientX - r.left) * k - 225, (e.clientY - r.top) * k - 130) <= 38; };
 // Liste: senkrecht ziehen blättert, Tippen auf die mittlere Zeile öffnet (wie list_touch() in main.c).
 let swipe = null;
 const localY = e => { const r = watch.getBoundingClientRect(); return (e.clientY - r.top) * 260 / r.height; };
 watch.addEventListener("pointerdown", e => {
   if (state.screen === "list") { swipe = {start: localY(e), last: localY(e), dragged: false}; watch.setPointerCapture(e.pointerId); return; }
   cancelAnimationFrame(anim);
-  drag = {last: angle(e), moved: 0};
+  drag = {last: angle(e), moved: 0, inSlot: inSlot(e)};
   watch.setPointerCapture(e.pointerId);
 });
 watch.addEventListener("pointermove", e => {
@@ -216,13 +219,17 @@ watch.addEventListener("pointermove", e => {
   log.textContent = "";
   render();
 });
-const release = () => {
+const release = e => {
   if (swipe) {
     const {start, dragged} = swipe; swipe = null;
     if (!dragged) press(start < 88 ? "up" : start > 172 ? "down" : "select");
     return;
   }
-  if (!drag) return; const turned = drag.moved >= 6; drag = null; if (turned) turnTo(Math.round(state.pos)); };
+  if (!drag) return;
+  const {moved, inSlot: started} = drag; drag = null;
+  if (moved >= 6) turnTo(Math.round(state.pos));
+  else if (e.type === "pointerup" && started && inSlot(e)) press("select");
+};
 watch.addEventListener("pointerup", release);
 watch.addEventListener("pointercancel", release);
 

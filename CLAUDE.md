@@ -222,8 +222,11 @@ auf einer echten Uhr gelaufen (die Uhr ist bestellt). Bauen: `cd watch && pebble
 
 - Zeigt offene Erinnerungen (ohne die auf einen Ort wartenden, höchstens 12) und bietet
   *Erledigt* und dieselben Verschieben-Auswahlen wie `NagActivity`. Langer Druck = Erledigt.
-  Aktionsbildschirm (Wunsch des Nutzers): alle Ziele als Tippfelder, Tippen markiert nur,
-  erst die mittlere Taste bestätigt; anfangs nichts markiert. Listentitel bis zwei Zeilen.
+  Aktionsbildschirm (Wunsch des Nutzers): Drehmenü mit dem Quälgeist in der Mitte und den Zielen
+  im Ring; der grüne Auswahlkreis sitzt fest rechts an der mittleren Taste. Drehen mit Hoch/Runter
+  oder kreisender Fingerbewegung; gewählt wird mit der mittleren Taste oder durch Tippen auf den
+  Auswahlkreis. Anfangs steht er leer, damit nichts versehentlich passiert. Listentitel bis zwei
+  Zeilen.
   Liste per Touch (Wunsch des Nutzers): senkrecht ziehen blättert, Tippen auf die Mitte öffnet;
   eigene Auswertung statt `app_touch_navigation_enable`, damit Tippen nie bestätigt.
   `watch/mockup/index.html` bildet die Oberfläche nach (bei Änderungen mitziehen).

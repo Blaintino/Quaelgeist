@@ -34,7 +34,12 @@ static int s_option_count;
 static Window *s_list_window, *s_action_window;
 static MenuLayer *s_list;
 static Layer *s_actions;
-static int s_selected = -1;     // Aktion: 0 = Erledigt, ab 1 Verschieben; -1 = nichts markiert
+static int s_pos, s_goal;       // Drehmenü, siehe unten
+static bool s_armed;            // erst nach dem ersten Drehen ist etwas gewählt
+static AppTimer *s_anim;
+static bool s_down, s_turning;
+static int s_down_x, s_down_y;
+static int32_t s_angle, s_turned;
 static Item s_chosen;           // Kopie: die Liste kann sich ändern, während das Menü offen ist
 static bool s_fresh;            // Antwort vom Handy seit dem Start erhalten
 static bool s_offline;
@@ -218,7 +223,9 @@ static void list_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
     return;
   }
   s_chosen = s_items[index->row];
-  s_selected = -1;
+  s_pos = -128;
+  s_goal = 0;
+  s_armed = false;
   window_stack_push(s_action_window, true);
 }
 
@@ -280,63 +287,181 @@ static void list_long_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
 // Alle Ziele gleichzeitig: oben „Erledigt“, darunter die Verschieben-Ziele zweispaltig.
 // Tippen markiert nur, erst die mittlere Taste bestätigt.
 
-static GRect action_rect(int i) {
-  if (i == 0) return GRect(40, 56, 180, 42);
-  int rows = (s_option_count + 1) / 2;
-  int step = rows > 3 ? 132 / rows : 44;
-  int col = (i - 1) % 2, row = (i - 1) / 2;
-  return GRect(col ? 132 : 42, 102 + row * step, 86, step - 4);
+// Drehmenü: In der Mitte der Quälgeist, außen im Ring die Ziele (0 = Erledigt, ab 1 Verschieben).
+// Gewählt ist, was rechts an der mittleren Taste im grünen Kreis steht. s_pos sagt, welches Ziel
+// dort steht (in 1/256 Schritten); -128 = zwischen zwei Zielen, also noch nichts gewählt.
+#define RING_RADIUS 95
+#define BUBBLE 31           // Radius eines Ziels
+#define BUBBLE_CHOSEN 34    // Radius im Auswahlkreis
+#define SLOT_X (130 + RING_RADIUS)
+#define DEADZONE 30         // so nah an der Mitte wird nicht gedreht
+#define TURN_START (TRIG_MAX_ANGLE / 60)   // ab 6 Grad ist es ein Drehen, kein Tippen
+
+static int ring_count(void) { return s_option_count + 1; }
+static int wrap(int value, int n) { return ((value % n) + n) % n; }
+static int nearest(int pos) { return pos >= 0 ? (pos + 128) / 256 : -((-pos + 128) / 256); }
+
+// Gewähltes Ziel oder -1
+static int chosen_index(void) {
+  if (!s_armed || abs(s_pos - nearest(s_pos) * 256) >= 128) return -1;
+  return wrap(nearest(s_pos), ring_count());
 }
 
-static void actions_draw(Layer *layer, GContext *g) {
-  graphics_context_set_text_color(g, GColorBlack);
-  draw_text(g, s_chosen.title, FONT_KEY_GOTHIC_18_BOLD, GRect(55, 14, 150, 40));
-  for (int i = 0; i <= s_option_count; i++) {
-    GRect r = action_rect(i);
-    bool on = i == s_selected;
-    graphics_context_set_fill_color(g, on ? GColorIslamicGreen : i == 0 ? GColorMintGreen : GColorLightGray);
-    graphics_fill_rect(g, r, 8, GCornersAll);
-    graphics_context_set_text_color(g, on ? GColorWhite : GColorBlack);
-    int h = i == 0 ? 28 : 24;
-    draw_text(g, i == 0 ? "Erledigt" : s_option[i - 1],
-              i == 0 ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD,
-              GRect(r.origin.x, r.origin.y + (r.size.h - h) / 2 - 5, r.size.w, h + 6));
-  }
+// Kurzes Ticken je Ziel, wie beim Klickrad
+static void tick(void) {
+  static const uint32_t ms[] = { 20 };
+  vibes_enqueue_custom_pattern((VibePattern){ .durations = ms, .num_segments = 1 });
 }
 
-static void select_action(int i) {
-  if (i == s_selected) return;
-  s_selected = i;
+static void set_pos(int pos) {
+  if (s_armed && nearest(pos) != nearest(s_pos)) tick();
+  s_pos = pos;
   layer_mark_dirty(s_actions);
 }
 
-static void touch_handler(const TouchEvent *event, void *ctx) {
-  if (event->type == TouchEvent_Liftoff) return;
-  GPoint p = GPoint(event->x, event->y);
-  for (int i = 0; i <= s_option_count; i++) {
-    GRect r = action_rect(i);
-    if (grect_contains_point(&r, &p)) {
-      select_action(i);
-      return;
-    }
-  }
+static void stop_animation(void) {
+  if (s_anim) app_timer_cancel(s_anim);
+  s_anim = NULL;
 }
 
-// Ohne Touch (abgeschaltet oder nasse Finger): mit Hoch/Runter durchgehen.
+static void animate(void *ctx) {
+  int rest = s_goal * 256 - s_pos;
+  int step = rest / 3;
+  if (abs(step) < 8) step = rest;
+  set_pos(s_pos + step);
+  s_anim = s_pos == s_goal * 256 ? NULL : app_timer_register(30, animate, NULL);
+}
+
+static void turn_to(int goal) {
+  stop_animation();
+  s_goal = goal;
+  s_armed = true;
+  animate(NULL);
+}
+
+static void confirm(void) {
+  if (!s_armed) return;
+  int i = wrap(s_goal, ring_count());
+  stop_animation();
+  vibes_short_pulse();
+  if (i == 0) send(CMD_DONE, &s_chosen, 0);
+  else send(CMD_SNOOZE, &s_chosen, i - 1);
+  window_stack_pop(true);
+}
+
+static GPoint ring_point(int32_t angle) {
+  return GPoint(130 + cos_lookup(angle) * RING_RADIUS / TRIG_MAX_RATIO,
+                130 + sin_lookup(angle) * RING_RADIUS / TRIG_MAX_RATIO);
+}
+
+static void draw_bubble(GContext *g, int i, GPoint c, bool on) {
+  graphics_context_set_fill_color(g, on ? GColorIslamicGreen : i == 0 ? GColorMintGreen : GColorLightGray);
+  graphics_fill_circle(g, c, on ? BUBBLE_CHOSEN : BUBBLE);
+  GColor ink = on ? GColorWhite : GColorBlack;
+  if (i == 0) {   // Erledigt als Häkchen
+    graphics_context_set_stroke_color(g, ink);
+    graphics_context_set_stroke_width(g, 5);
+    graphics_draw_line(g, GPoint(c.x - 12, c.y), GPoint(c.x - 4, c.y + 8));
+    graphics_draw_line(g, GPoint(c.x - 4, c.y + 8), GPoint(c.x + 12, c.y - 8));
+    return;
+  }
+  graphics_context_set_text_color(g, ink);
+  draw_text(g, s_option[i - 1], FONT_KEY_GOTHIC_24_BOLD, GRect(c.x - 38, c.y - 16, 76, 30));
+}
+
+static void actions_draw(Layer *layer, GContext *g) {
+  int n = ring_count(), chosen = chosen_index();
+  graphics_context_set_antialiased(g, true);
+  graphics_context_set_stroke_color(g, GColorLightGray);
+  graphics_context_set_stroke_width(g, 1);
+  graphics_draw_circle(g, GPoint(130, 130), RING_RADIUS);
+  graphics_context_set_stroke_color(g, GColorIslamicGreen);
+  graphics_context_set_stroke_width(g, 3);
+  graphics_draw_circle(g, GPoint(SLOT_X, 130), BUBBLE_CHOSEN);
+
+  for (int i = 0; i < n; i++) {
+    // Abstand zum Auswahlkreis in 1/256 Schritten, von -n/2 bis n/2
+    int off = wrap(i * 256 - s_pos + n * 128, n * 256) - n * 128;
+    draw_bubble(g, i, ring_point(off * TRIG_MAX_ANGLE / (n * 256)), i == chosen);
+  }
+
+  // Mitte: Titel (bis zu drei Zeilen), darunter Uhrzeit bzw. was passieren wird
+  char status[24];
+  if (chosen < 0) snprintf(status, sizeof(status), "%s", s_chosen.when);
+  else if (chosen == 0) snprintf(status, sizeof(status), "Erledigt?");
+  else snprintf(status, sizeof(status), "auf %s", s_option[chosen - 1]);
+  GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GSize size = graphics_text_layout_get_content_size(s_chosen.title, font, GRect(0, 0, 104, 58),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+  int h = size.h > 58 ? 58 : size.h;
+  int y = 130 - (h + 22) / 2;
+  graphics_context_set_text_color(g, GColorBlack);
+  draw_text(g, s_chosen.title, FONT_KEY_GOTHIC_18_BOLD, GRect(78, y - 4, 104, h + 6));
+  graphics_context_set_text_color(g, chosen >= 0 ? GColorDarkGreen
+      : s_chosen.flags & FLAG_OVERDUE ? GColorRed : GColorBlack);
+  draw_text(g, status, FONT_KEY_GOTHIC_18, GRect(75, y + h, 110, 22));
+}
+
+static int32_t touch_angle(const TouchEvent *event) {
+  return atan2_lookup(event->y - 130, event->x - 130);
+}
+
+static bool in_slot(int x, int y) {
+  int dx = x - SLOT_X, dy = y - 130, r = BUBBLE_CHOSEN + 4;
+  return dx * dx + dy * dy <= r * r;
+}
+
+// Kreisende Bewegung dreht den Ring; Tippen auf den grünen Kreis wählt, was darin steht.
+static void touch_handler(const TouchEvent *event, void *ctx) {
+  if (event->type == TouchEvent_Touchdown) {
+    stop_animation();
+    if (s_armed) set_pos(s_goal * 256);
+    s_down = true;
+    s_turning = false;
+    s_down_x = event->x;
+    s_down_y = event->y;
+    s_angle = touch_angle(event);
+    s_turned = 0;
+    return;
+  }
+  if (!s_down) return;
+  if (event->type == TouchEvent_PositionUpdate) {
+    int dx = event->x - 130, dy = event->y - 130;
+    if (dx * dx + dy * dy < DEADZONE * DEADZONE) return;
+    int32_t angle = touch_angle(event);
+    int32_t delta = wrap(angle - s_angle + TRIG_MAX_ANGLE / 2, TRIG_MAX_ANGLE) - TRIG_MAX_ANGLE / 2;
+    if (!s_turning) {
+      s_turned = delta;                        // Weg seit dem Aufsetzen
+      if (abs(s_turned) < TURN_START) return;
+      s_turning = true;
+    }
+    s_angle = angle;
+    int pos = s_pos - delta * ring_count() * 256 / TRIG_MAX_ANGLE;
+    if (!s_armed) {
+      s_armed = true;
+      tick();
+    }
+    set_pos(pos);
+    s_goal = nearest(pos);
+    return;
+  }
+  s_down = false;
+  if (s_turning) turn_to(nearest(s_pos));      // einrasten
+  else if (in_slot(s_down_x, s_down_y) && in_slot(event->x, event->y)) confirm();
+}
+
+// Ohne Touch (abgeschaltet oder nasse Finger): mit Hoch/Runter drehen. Aus dem Ausgangszustand
+// holt Runter „Erledigt“, Hoch das letzte Ziel.
 static void up_click(ClickRecognizerRef ref, void *ctx) {
-  select_action(s_selected <= 0 ? s_option_count : s_selected - 1);
+  turn_to(s_armed ? s_goal - 1 : -1);
 }
 
 static void down_click(ClickRecognizerRef ref, void *ctx) {
-  select_action(s_selected >= s_option_count ? 0 : s_selected + 1);
+  turn_to(s_armed ? s_goal + 1 : 0);
 }
 
 static void confirm_click(ClickRecognizerRef ref, void *ctx) {
-  if (s_selected < 0) return;
-  vibes_short_pulse();
-  if (s_selected == 0) send(CMD_DONE, &s_chosen, 0);
-  else send(CMD_SNOOZE, &s_chosen, s_selected - 1);
-  window_stack_pop(true);
+  confirm();
 }
 
 static void action_clicks(void *ctx) {
@@ -384,6 +509,8 @@ static void action_appear(Window *window) {
 }
 
 static void action_disappear(Window *window) {
+  stop_animation();
+  s_down = false;
   touch_service_unsubscribe();
 }
 
