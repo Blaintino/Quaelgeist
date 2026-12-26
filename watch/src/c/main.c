@@ -10,7 +10,7 @@
 
 #define MAX_ITEMS 12
 #define MAX_OPTIONS 8
-#define ITEMS_BYTES 800
+#define ITEMS_BYTES 900
 #define OPTIONS_BYTES 96
 #define PERSIST_ITEMS 1      // ab hier in Blöcken zu PERSIST_DATA_MAX_LENGTH
 #define PERSIST_ITEMS_LEN 20
@@ -32,7 +32,9 @@ static const char *s_option[MAX_OPTIONS];
 static int s_option_count;
 
 static Window *s_list_window, *s_action_window;
-static MenuLayer *s_list, *s_actions;
+static MenuLayer *s_list;
+static Layer *s_actions;
+static int s_selected = -1;     // Aktion: 0 = Erledigt, ab 1 Verschieben; -1 = nichts markiert
 static Item s_chosen;           // Kopie: die Liste kann sich ändern, während das Menü offen ist
 static bool s_fresh;            // Antwort vom Handy seit dem Start erhalten
 static bool s_offline;
@@ -158,8 +160,21 @@ static uint16_t list_rows(MenuLayer *menu, uint16_t section, void *ctx) {
   return s_count > 0 ? s_count : 1;
 }
 
+#define SELECTED_WIDTH 232
+#define OTHER_WIDTH 180
+
+// Höhe des Titels bei höchstens zwei Zeilen.
+static int title_height(const char *title, const char *font, int width, int two_lines) {
+  return graphics_text_layout_get_content_size(title, fonts_get_system_font(font),
+      GRect(0, 0, width, two_lines), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter).h;
+}
+
 static int16_t list_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
-  return menu_layer_is_index_selected(menu, index) ? 84 : 36;
+  if (s_count == 0) return 84;
+  const char *title = s_items[index->row].title;
+  if (menu_layer_is_index_selected(menu, index))
+    return title_height(title, FONT_KEY_GOTHIC_24_BOLD, SELECTED_WIDTH, 52) + 32;
+  return title_height(title, FONT_KEY_GOTHIC_18, OTHER_WIDTH, 40) + 16;
 }
 
 static void draw_text(GContext *g, const char *text, const char *font, GRect box) {
@@ -183,14 +198,16 @@ static void list_draw(GContext *g, const Layer *cell, MenuIndex *index, void *ct
   }
   graphics_context_set_text_color(g, selected ? GColorWhite : overdue ? GColorRed : GColorBlack);
   if (!selected) {
-    draw_text(g, it->title, FONT_KEY_GOTHIC_18, GRect(40, 5, b.size.w - 80, 22));
+    draw_text(g, it->title, FONT_KEY_GOTHIC_18,
+              GRect((b.size.w - OTHER_WIDTH) / 2, 5, OTHER_WIDTH, b.size.h - 8));
     return;
   }
-  draw_text(g, it->title, FONT_KEY_GOTHIC_24_BOLD, GRect(12, 0, b.size.w - 24, 52));
+  draw_text(g, it->title, FONT_KEY_GOTHIC_24_BOLD,
+            GRect((b.size.w - SELECTED_WIDTH) / 2, 0, SELECTED_WIDTH, b.size.h - 28));
   char sub[40];
   snprintf(sub, sizeof(sub), "%s%s%s", it->when, it->flags & FLAG_REPEATS ? " · Serie" : "",
            s_offline ? " · offline" : "");
-  draw_text(g, sub, FONT_KEY_GOTHIC_18_BOLD, GRect(12, 56, b.size.w - 24, 22));
+  draw_text(g, sub, FONT_KEY_GOTHIC_18_BOLD, GRect(12, b.size.h - 27, b.size.w - 24, 22));
 }
 
 static void list_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
@@ -201,6 +218,7 @@ static void list_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
     return;
   }
   s_chosen = s_items[index->row];
+  s_selected = -1;
   window_stack_push(s_action_window, true);
 }
 
@@ -212,38 +230,72 @@ static void list_long_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
 }
 
 // ---------- Aktionen ----------
+// Alle Ziele gleichzeitig: oben „Erledigt“, darunter die Verschieben-Ziele zweispaltig.
+// Tippen markiert nur, erst die mittlere Taste bestätigt.
 
-static uint16_t action_rows(MenuLayer *menu, uint16_t section, void *ctx) {
-  return 1 + s_option_count;
+static GRect action_rect(int i) {
+  if (i == 0) return GRect(40, 56, 180, 42);
+  int rows = (s_option_count + 1) / 2;
+  int step = rows > 3 ? 132 / rows : 44;
+  int col = (i - 1) % 2, row = (i - 1) / 2;
+  return GRect(col ? 132 : 42, 102 + row * step, 86, step - 4);
 }
 
-static int16_t action_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
-  return menu_layer_is_index_selected(menu, index) ? 52 : 36;
-}
-
-static int16_t action_header_height(MenuLayer *menu, uint16_t section, void *ctx) {
-  return 56;
-}
-
-static void action_header(GContext *g, const Layer *cell, uint16_t section, void *ctx) {
-  GRect b = layer_get_bounds(cell);
+static void actions_draw(Layer *layer, GContext *g) {
   graphics_context_set_text_color(g, GColorBlack);
-  draw_text(g, s_chosen.title, FONT_KEY_GOTHIC_18_BOLD, GRect(34, 14, b.size.w - 68, 40));
+  draw_text(g, s_chosen.title, FONT_KEY_GOTHIC_18_BOLD, GRect(55, 14, 150, 40));
+  for (int i = 0; i <= s_option_count; i++) {
+    GRect r = action_rect(i);
+    bool on = i == s_selected;
+    graphics_context_set_fill_color(g, on ? GColorIslamicGreen : i == 0 ? GColorMintGreen : GColorLightGray);
+    graphics_fill_rect(g, r, 8, GCornersAll);
+    graphics_context_set_text_color(g, on ? GColorWhite : GColorBlack);
+    int h = i == 0 ? 28 : 24;
+    draw_text(g, i == 0 ? "Erledigt" : s_option[i - 1],
+              i == 0 ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD,
+              GRect(r.origin.x, r.origin.y + (r.size.h - h) / 2 - 5, r.size.w, h + 6));
+  }
 }
 
-static void action_draw(GContext *g, const Layer *cell, MenuIndex *index, void *ctx) {
-  GRect b = layer_get_bounds(cell);
-  const char *text = index->row == 0 ? "Erledigt" : s_option[index->row - 1];
-  bool selected = menu_cell_layer_is_highlighted(cell);
-  draw_text(g, text, selected ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24,
-            GRect(10, b.size.h / 2 - (selected ? 19 : 17), b.size.w - 20, 32));
+static void select_action(int i) {
+  if (i == s_selected) return;
+  s_selected = i;
+  layer_mark_dirty(s_actions);
 }
 
-static void action_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
+static void touch_handler(const TouchEvent *event, void *ctx) {
+  if (event->type == TouchEvent_Liftoff) return;
+  GPoint p = GPoint(event->x, event->y);
+  for (int i = 0; i <= s_option_count; i++) {
+    GRect r = action_rect(i);
+    if (grect_contains_point(&r, &p)) {
+      select_action(i);
+      return;
+    }
+  }
+}
+
+// Ohne Touch (abgeschaltet oder nasse Finger): mit Hoch/Runter durchgehen.
+static void up_click(ClickRecognizerRef ref, void *ctx) {
+  select_action(s_selected <= 0 ? s_option_count : s_selected - 1);
+}
+
+static void down_click(ClickRecognizerRef ref, void *ctx) {
+  select_action(s_selected >= s_option_count ? 0 : s_selected + 1);
+}
+
+static void confirm_click(ClickRecognizerRef ref, void *ctx) {
+  if (s_selected < 0) return;
   vibes_short_pulse();
-  if (index->row == 0) send(CMD_DONE, &s_chosen, 0);
-  else send(CMD_SNOOZE, &s_chosen, index->row - 1);
+  if (s_selected == 0) send(CMD_DONE, &s_chosen, 0);
+  else send(CMD_SNOOZE, &s_chosen, s_selected - 1);
   window_stack_pop(true);
+}
+
+static void action_clicks(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_UP, up_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, down_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, confirm_click);
 }
 
 // ---------- Fenster ----------
@@ -274,18 +326,22 @@ static void list_unload(Window *window) {
 }
 
 static void action_load(Window *window) {
-  s_actions = make_menu(window, (MenuLayerCallbacks){
-    .get_num_rows = action_rows,
-    .get_cell_height = action_height,
-    .draw_row = action_draw,
-    .get_header_height = action_header_height,
-    .draw_header = action_header,
-    .select_click = action_select,
-  }, GColorIslamicGreen);
+  Layer *root = window_get_root_layer(window);
+  s_actions = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_actions, actions_draw);
+  layer_add_child(root, s_actions);
+}
+
+static void action_appear(Window *window) {
+  touch_service_subscribe(touch_handler, NULL);
+}
+
+static void action_disappear(Window *window) {
+  touch_service_unsubscribe();
 }
 
 static void action_unload(Window *window) {
-  menu_layer_destroy(s_actions);
+  layer_destroy(s_actions);
 }
 
 int main(void) {
@@ -293,7 +349,9 @@ int main(void) {
   s_list_window = window_create();
   window_set_window_handlers(s_list_window, (WindowHandlers){ .load = list_load, .unload = list_unload });
   s_action_window = window_create();
-  window_set_window_handlers(s_action_window, (WindowHandlers){ .load = action_load, .unload = action_unload });
+  window_set_window_handlers(s_action_window, (WindowHandlers){
+    .load = action_load, .appear = action_appear, .disappear = action_disappear, .unload = action_unload });
+  window_set_click_config_provider(s_action_window, action_clicks);
   app_message_register_inbox_received(inbox_received);
   app_message_open(ITEMS_BYTES + OPTIONS_BYTES + 64, 128);
   window_stack_push(s_list_window, true);

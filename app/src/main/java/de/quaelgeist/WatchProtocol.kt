@@ -28,8 +28,8 @@ object WatchProtocol {
     const val FLAG_REPEATS = 2
 
     const val MAX_ITEMS = 12
-    // 12 Einträge sind höchstens 793 Bytes; die Uhr nimmt 800 (ITEMS_BYTES in main.c)
-    private const val MAX_TITLE_BYTES = 40
+    // 12 Einträge sind höchstens 877 Bytes; die Uhr nimmt 900 (ITEMS_BYTES in main.c)
+    private const val MAX_TITLE_BYTES = 47
     private const val MAX_WHEN_BYTES = 15
 
     /** Eine Verschieben-Auswahl, in derselben Reihenfolge wie auf dem Verschieben-Bildschirm. */

@@ -23,7 +23,7 @@
 </head>
 <body>
 <h1>Quälgeist auf der Pebble Round 2</h1>
-<p>Zum Ausprobieren: Tasten unten, Pfeiltasten oder direkt auf eine Zeile tippen. Beispieldaten; Schrift und Farben nur angenähert.</p>
+<p>Zum Ausprobieren: Auf der Uhr ein Ziel antippen und mit „Auswählen“ bestätigen. Beispieldaten; Schrift und Farben nur angenähert.</p>
 <div class="bezel"><div class="dial" id="watch"></div></div>
 <div class="keys">
   <button data-k="up">▲ Hoch</button><button data-k="select">● Auswählen</button><button data-k="down">▼ Runter</button>
@@ -37,20 +37,20 @@ const START = [
   {t:"Müll rausbringen", w:"8:00", over:true},
   {t:"Blumen gießen", w:"9:30", serie:true},
   {t:"Rezept in der Apotheke abholen", w:"17:00"},
-  {t:"Wochenplanung", w:"Mo 9:30", serie:true},
+  {t:"Steuerunterlagen an das Büro schicken", w:"Mo 9:30"},
 ];
 const OPTIONS = ["Erledigt","10 Min","1 Std","9:30","17:00","Morgen","Montag"];
 let state;
 const fresh = () => ({screen:"list", items:START.map(i=>({...i})), sel:0, act:0});
 
-function row(y, h, lines, bg, fg, click) {
+function row(y, h, content, bg, fg, click) {
   const r = document.createElement("div");
   r.className = "row";
   r.style.cssText = `top:${y}px;height:${h}px;background:${bg};color:${fg}`;
-  for (const [text, top, size, bold, width] of lines) {
+  for (const [text, top, size, bold, width, lh] of content) {
     const d = document.createElement("div");
     d.textContent = text;
-    d.style.cssText = `position:absolute;left:${(260-width)/2}px;width:${width}px;top:${top}px;font-size:${size}px;line-height:${size+6}px;font-weight:${bold?700:400};text-align:center`;
+    d.style.cssText = `position:absolute;left:${(260-width)/2}px;width:${width}px;top:${top}px;font-size:${size}px;line-height:${lh || size+6}px;${lh ? `max-height:${2*lh}px;white-space:normal;` : ""}font-weight:${bold?700:400};text-align:center`;
     r.appendChild(d);
   }
   if (click) r.onclick = click;
@@ -64,30 +64,47 @@ function draw(el, s, live) {
     return;
   }
   if (s.screen === "list") {
-    const heights = s.items.map((_, i) => i === s.sel ? 84 : 36);
+    const heights = s.items.map((it, i) => i === s.sel
+      ? lines(it.t, 22, true, 232) * 26 + 32
+      : lines(it.t, 17, false, 180) * 18 + 16);
     let y = 130 - heights[s.sel]/2 - heights.slice(0, s.sel).reduce((a,b)=>a+b, 0);
     s.items.forEach((it, i) => {
       const click = live && (() => { if (i === state.sel) press("select"); else { state.sel = i; render(); } });
+      const h = heights[i];
       if (i === s.sel) {
         const sub = it.w + (it.serie ? " · Serie" : "");
-        el.appendChild(row(y, 84, [[it.t, 4, 22, true, 236], [sub, 56, 17, true, 236]],
+        el.appendChild(row(y, h, [[it.t, 3, 22, true, 232, 26], [sub, h - 26, 16, true, 236]],
                            it.over ? "#aa0030" : "#0000aa", "#fff", click));
       } else {
-        el.appendChild(row(y, 36, [[it.t, 6, 17, false, 180]], "#fff", it.over ? "#e00" : "#000", click));
+        el.appendChild(row(y, h, [[it.t, 6, 17, false, 180, 18]], "#fff", it.over ? "#e00" : "#000", click));
       }
-      y += heights[i];
+      y += h;
     });
     return;
   }
-  const heights = OPTIONS.map((_, i) => i === s.act ? 52 : 36);
-  let y = 130 - heights[s.act]/2 - heights.slice(0, s.act).reduce((a,b)=>a+b, 0);
-  el.appendChild(row(y - 56, 56, [[s.items[s.sel].t, 20, 17, true, 192]], "#fff", "#000"));
+  // Aktionen: gleiche Maße wie action_rect() in main.c
+  box(el, 55, 14, 150, 40, s.items[s.sel].t, 16, "transparent", "#000", 18);
   OPTIONS.forEach((o, i) => {
     const on = i === s.act;
-    el.appendChild(row(y, heights[i], [[o, on?9:5, on?27:22, on, 240]], on ? "#00aa00" : "#fff", on ? "#fff" : "#000",
-      live && (() => { if (i === state.act) press("select"); else { state.act = i; render(); } })));
-    y += heights[i];
+    const [x, y, w, h] = i === 0 ? [40, 56, 180, 42] : [(i-1) % 2 ? 132 : 42, 102 + Math.floor((i-1)/2) * 44, 86, 40];
+    const d = box(el, x, y, w, h, o, i === 0 ? 24 : 20, on ? "#00aa00" : i === 0 ? "#c8ffc8" : "#c4c4c4", on ? "#fff" : "#000", h);
+    if (live) d.onpointerdown = () => { state.act = i; log.textContent = ""; render(); };
   });
+}
+
+// Anzahl Zeilen (höchstens zwei), wie title_height() in main.c
+const measure = document.createElement("canvas").getContext("2d");
+function lines(text, size, bold, width) {
+  measure.font = `${bold ? 700 : 400} ${size}px "Roboto Condensed","Arial Narrow",system-ui,sans-serif`;
+  return measure.measureText(text).width > width ? 2 : 1;
+}
+
+function box(el, x, y, w, h, text, size, bg, fg, lineHeight) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  d.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;overflow:hidden;border-radius:8px;background:${bg};color:${fg};font-size:${size}px;font-weight:700;line-height:${lineHeight}px;text-align:center;cursor:pointer`;
+  el.appendChild(d);
+  return d;
 }
 
 const watch = document.getElementById("watch"), log = document.getElementById("log");
@@ -107,13 +124,14 @@ function press(k) {
   const list = state.screen === "list", key = list ? "sel" : "act";
   const max = (list ? state.items.length : OPTIONS.length) - 1;
   if (k === "reset") state = fresh();
-  else if (k === "up") state[key] = Math.max(0, state[key] - 1);
-  else if (k === "down") state[key] = Math.max(0, Math.min(max, state[key] + 1));
+  else if (k === "up") state[key] = list ? Math.max(0, state.sel - 1) : (state.act <= 0 ? max : state.act - 1);
+  else if (k === "down") state[key] = list ? Math.max(0, Math.min(max, state.sel + 1)) : (state.act >= max ? 0 : state.act + 1);
   else if (k === "back") state.screen = "list";
   else if (!state.items.length) return render();
   else if (k === "long" && list) finish("Erledigt");
   else if (k === "select") {
-    if (list) { state.screen = "actions"; state.act = 0; }
+    if (list) { state.screen = "actions"; state.act = -1; }
+    else if (state.act < 0) return render();
     else finish(OPTIONS[state.act]);
   }
   render();
@@ -126,8 +144,8 @@ addEventListener("keydown", e => {
 
 [["Liste, überfällig ausgewählt", {...fresh()}],
  ["Liste, spätere ausgewählt", {...fresh(), sel:2}],
- ["Aktionen", {...fresh(), screen:"actions"}],
- ["Verschieben", {...fresh(), screen:"actions", act:4}],
+ ["Aktionen, nichts markiert", {...fresh(), screen:"actions", act:-1}],
+ ["17:00 angetippt", {...fresh(), screen:"actions", act:4}],
  ["Beim Öffnen", {screen:"message", text:"Lade …"}],
  ["Keine offenen", {screen:"message", text:"Alles erledigt"}],
  ["Ohne Handy", {screen:"message", text:"Handy nicht erreicht"}],
