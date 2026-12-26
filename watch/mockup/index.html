@@ -32,9 +32,7 @@
 <div id="log" role="status"></div>
 <div class="keys"><button id="slotbtn">Auswahlstelle: rechts</button><button id="sizebtn">Ring-Schrift: klein</button></div>
 <h2>Originalgröße</h2>
-<p>Display 33 mm (1,3 Zoll, 260 × 260 Pixel). Zum Eichen die <b>kurze Kante einer Bankkarte</b> (54 mm) an den Balken halten und den Regler ziehen, bis beide gleich lang sind. Am besten auf dem Handy ansehen, mit dem Abstand, in dem du auf die Uhr schaust.</p>
-<div id="card" style="height:14px;background:#e8b84a;border-radius:3px;margin:0 auto 8px"></div>
-<input id="cal" type="range" min="2.5" max="9" step="0.02" aria-label="Eichung" style="width:min(320px,90%)">
+<p>Gehäuse 41,5 mm, Display 33 mm (260 × 260 Pixel), Maße wie im Pebble-Mockup. Auf dem Handy auf das Galaxy S26 Ultra abgestimmt, am Rechner nur ungefähr.</p>
 <div class="all" id="real" style="margin-top:14px"></div>
 <h2>Alle Bildschirme</h2>
 <div class="all" id="all"></div>
@@ -270,16 +268,17 @@ const redrawStatic = () => {
   document.querySelectorAll("#all .dial").forEach((d, i) => draw(d, SCREENS[i][1], false));
   REAL.forEach(([d, s]) => draw(d, s, false));
 };
-const cal = document.getElementById("cal");
-let pxPerMm = matchMedia("(pointer: coarse)").matches ? 6 : 3.78;
-try { pxPerMm = +localStorage.getItem("pxPerMm") || pxPerMm; } catch {}
+// Größe wie im Pebble-Mockup: S26 Ultra ist 73,45 mm breit (mit Bankkarte geprüft), sonst 96 dpi.
+// Um das Display 1,4 mm schwarzes Glas und 2,85 mm Metallring.
 function calibrate() {
-  document.getElementById("card").style.width = 54 * pxPerMm + "px";
-  document.querySelectorAll("#real .bezel").forEach(b => b.style.zoom = 33 * pxPerMm / 260);
+  const u = screen.width < 600 ? Math.min(screen.width, screen.height) / 73.45 : 96 / 25.4, k = 260 / 33;
+  const ring = [["#000", 0], ["#000", 17.9], ["#0c0c0d", 17.95], ["#1d1e20", 18.55], ["#4a4c50", 18.85], ["#232427", 20.25], ["#0e0e0f", 20.75]];
+  document.querySelectorAll("#real .bezel").forEach(b => Object.assign(b.style, {
+    zoom: 33 * u / 260, padding: 4.25 * k + "px",
+    background: "radial-gradient(circle closest-side, " + ring.map(([f, r]) => f + " " + r * k + "px").join(", ") + ")" }));
 }
-cal.value = pxPerMm;
-cal.oninput = () => { pxPerMm = +cal.value; try { localStorage.setItem("pxPerMm", pxPerMm); } catch {} calibrate(); };
 calibrate();
+addEventListener("resize", calibrate);
 redrawStatic();
 render();
 document.getElementById("sizebtn").onclick = function () {
